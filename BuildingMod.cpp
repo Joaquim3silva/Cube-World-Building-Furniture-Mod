@@ -2,7 +2,6 @@
 static void HookTeclasMoveis(class BuildingMod* mod, class cube::Game* g, unsigned char* k);
 static bool TentarColocarMovel(class BuildingMod* mod, class cube::Game* g, struct LongVector3 hit);
 
-#include <filesystem>
 #include <vector>
 #include <string>
 #include <cmath>
