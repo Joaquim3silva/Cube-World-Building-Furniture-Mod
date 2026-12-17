@@ -394,7 +394,25 @@ game->PlaySoundEffect(cube::Game::sound_arrow_destroy, soundPos, 0.25f, 1.0f);
 }
 }
 else {
-buildNetwork->if (!TentarColocarMovel(this, game, hitLocation)) buildNetwork->SendSingleBlockUpdate(game->client.host_steam_id, hitLocation, currentBlock, false);, false);
+if (g_on && !g_moveis.empty()) {
+	int idx = g_pag * 9 + g_slot; if (idx >= (int)g_moveis.size()) idx = (int)g_moveis.size() - 1;
+	const ModeloCub& m = g_moveis[idx];
+	std::vector<std::pair<cube::Block, LongVector3>> b;
+	for (uint32_t z = 0; z < m.sz; ++z) for (uint32_t y = 0; y < m.sy; ++y) for (uint32_t x = 0; x < m.sx; ++x) {
+		VoxelColor c = m.vox[x + y * m.sx + z * m.sx * m.sy];
+		if (!c.r && !c.g && !c.b) continue;
+		int lx = (int)x - (int)m.sx / 2, ly = (int)y - (int)m.sy / 2, rx = lx, ry = ly;
+		if (g_rot == 1) { rx = -ly; ry = lx; } else if (g_rot == 2) { rx = -lx; ry = -ly; } else if (g_rot == 3) { rx = ly; ry = -lx; }
+		for (int sz = 0; sz < g_esc; ++sz) for (int sy = 0; sy < g_esc; ++sy) for (int sx = 0; sx < g_esc; ++sx) {
+			cube::Block blk; blk.red = c.r; blk.green = c.g; blk.blue = c.b; blk.type = cube::Block::Type::Solid; blk.breakable = 1;
+			b.push_back({ blk, LongVector3(hitLocation.x + rx * g_esc + sx, hitLocation.y + ry * g_esc + sy, hitLocation.z + z * g_esc + sz) });
+		}
+	}
+	if (!b.empty()) QueueBlocks(b);
+} else {
+	buildNetwork->SendSingleBlockUpdate(game->client.host_steam_id, hitLocation, currentBlock, false);
+}
+
 }
 }
 LeaveCriticalSection(&game->world->zones_critical_section);
