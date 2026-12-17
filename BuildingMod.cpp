@@ -3,7 +3,6 @@
 #include <filesystem>
 
 static void HookTeclasMoveis(BuildingMod* mod, cube::Game* g, BYTE* k);
-static bool TentarColocarMovel(BuildingMod* mod, cube::Game* g, LongVector3 hit);
 
 #include <vector>
 #include <string>
