@@ -1,3 +1,73 @@
+#include <filesystem>
+#include <vector>
+#include <string>
+#include <cmath>
+
+struct VoxelColor { uint8_t r, g, b; };
+struct ModeloCub {
+	std::wstring nome;
+	uint32_t sizeX, sizeY, sizeZ;
+	std::vector<VoxelColor> voxels;
+};
+
+struct BlocoSalvo { LongVector3 pos; cube::Block anterior; };
+struct MovelInstanciado { std::vector<BlocoSalvo> blocos; };
+
+static std::vector<ModeloCub> g_listaMoveis;
+static std::vector<MovelInstanciado> g_moveisNoMundo;
+static bool g_modoMoveis = false;
+static int g_slotAtivo = 0;
+static int g_paginaHotbar = 0;
+static int g_rotacao = 0;
+static int g_escala = 1;
+static int g_filtroCor = 0;
+static DWORD g_ultimoTickTecla = 0;
+
+static void CarregarMoveisSprites(cube::Game* game) {
+	g_listaMoveis.clear();
+	if (!std::filesystem::exists("sprites")) return;
+	for (const auto& entry : std::filesystem::directory_iterator("sprites")) {
+		if (entry.path().extension() == ".cub") {
+			std::ifstream f(entry.path(), std::ios::binary);
+			if (!f.is_open()) continue;
+			ModeloCub m;
+			m.nome = entry.path().filename().wstring();
+			f.read((char*)&m.sizeX, 4); f.read((char*)&m.sizeY, 4); f.read((char*)&m.sizeZ, 4);
+			size_t total = (size_t)m.sizeX * m.sizeY * m.sizeZ;
+			if (total == 0 || total > 1000000) continue;
+			m.voxels.resize(total);
+			f.read((char*)m.voxels.data(), total * 3);
+			g_listaMoveis.push_back(m);
+		}
+	}
+}
+
+static void MostrarMovel(cube::Game* game) {
+	if (!game || g_listaMoveis.empty()) return;
+	int idx = (g_paginaHotbar * 9) + g_slotAtivo;
+	if (idx >= (int)g_listaMoveis.size()) idx = (int)g_listaMoveis.size() - 1;
+	wchar_t msg[256];
+	swprintf(msg, L"[Slot %d] %s (Rot:%d Escala:%dx)\n", g_slotAtivo + 1, g_listaMoveis[idx].nome.c_str(), g_rotacao * 90, g_escala);
+	game->PrintMessage(msg, 255, 230, 120);
+}
+
+static void ListarSprites(cube::Game* game) {
+	CarregarMoveisSprites(game);
+	if (!game || g_listaMoveis.empty()) return;
+	int pags = ((int)g_listaMoveis.size() + 8) / 9;
+	if (g_paginaHotbar >= pags) g_paginaHotbar = 0;
+	wchar_t head[128];
+	swprintf(head, L"=== SPRITES (Pag %d/%d) ===\n", g_paginaHotbar + 1, pags);
+	game->PrintMessage(head, 135, 206, 250);
+	for (int i = 0; i < 9; ++i) {
+		int idx = g_paginaHotbar * 9 + i;
+		if (idx >= (int)g_listaMoveis.size()) break;
+		wchar_t line[256];
+		swprintf(line, L" [%d] %s\n", i + 1, g_listaMoveis[idx].nome.c_str());
+		game->PrintMessage(line, i == g_slotAtivo ? 70 : 220, 255, i == g_slotAtivo ? 70 : 220);
+	}
+}
+
 #include "BuildingMod.h"
 #include "BuildNetwork/BuildNetwork.h"
 #include <filesystem>
@@ -319,7 +389,7 @@ game->PlaySoundEffect(cube::Game::sound_arrow_destroy, soundPos, 0.25f, 1.0f);
 }
 }
 else {
-buildNetwork->SendSingleBlockUpdate(game->client.host_steam_id, hitLocation, currentBlock, false);
+buildNetwork->if (!TentarColocarMovel(this, game, hitLocation)) buildNetwork->SendSingleBlockUpdate(game->client.host_steam_id, hitLocation, currentBlock, false);, false);
 }
 }
 LeaveCriticalSection(&game->world->zones_critical_section);
@@ -649,4 +719,78 @@ LeaveCriticalSection(&game->world->zones_mesh_critical_section);
 LeaveCriticalSection(&game->world->zones_critical_section);
 chunkUpdatesMtx.unlock();
 return;
+}
+
+// === EXTENSAO MOVEIS (.CUB) ===
+#include <filesystem>
+
+struct VoxelColor { uint8_t r, g, b; };
+struct ModeloCub { std::wstring nome; uint32_t sx, sy, sz; std::vector<VoxelColor> vox; };
+static std::vector<ModeloCub> g_moveis;
+static bool g_on = false;
+static int g_slot = 0, g_pag = 0, g_rot = 0, g_esc = 1;
+
+static void CarregarSprites(cube::Game* g) {
+	g_moveis.clear();
+	if (!std::filesystem::exists("sprites")) return;
+	for (const auto& e : std::filesystem::directory_iterator("sprites")) {
+		if (e.path().extension() == ".cub") {
+			std::ifstream f(e.path(), std::ios::binary);
+			if (!f) continue;
+			ModeloCub m; m.nome = e.path().filename().wstring();
+			f.read((char*)&m.sx, 4); f.read((char*)&m.sy, 4); f.read((char*)&m.sz, 4);
+			size_t t = (size_t)m.sx * m.sy * m.sz;
+			if (!t || t > 1000000) continue;
+			m.vox.resize(t); f.read((char*)m.vox.data(), t * 3);
+			g_moveis.push_back(m);
+		}
+	}
+}
+
+static void HookTeclasMoveis(BuildingMod* mod, cube::Game* g, BYTE* k) {
+	static DWORD t = 0;
+	if (GetTickCount() - t < 220) return;
+	if (k[DIK_B] & 0x80) {
+		t = GetTickCount(); g_on = !g_on;
+		if (g_on) { if (!mod->InBuildMode()) mod->ToggleBuildMode(); CarregarSprites(g); if (g) g->PrintMessage(L"[Moveis] ON (Aperte V para listar)\n", 70, 255, 70); }
+		else if (g) g->PrintMessage(L"[Moveis] OFF\n", 255, 70, 70);
+	} else if (k[DIK_V] & 0x80) {
+		t = GetTickCount(); if (!mod->InBuildMode()) mod->ToggleBuildMode(); g_on = true; CarregarSprites(g);
+		if (g && !g_moveis.empty()) {
+			int pags = ((int)g_moveis.size() + 8) / 9; if (g_pag >= pags) g_pag = 0;
+			wchar_t h[128]; swprintf(h, L"=== SPRITES (Pag %d/%d) ===\n", g_pag + 1, pags); g->PrintMessage(h, 135, 206, 250);
+			for (int i = 0; i < 9 && (g_pag * 9 + i) < (int)g_moveis.size(); ++i) {
+				wchar_t l[256]; swprintf(l, L" [%d] %s\n", i + 1, g_moveis[g_pag * 9 + i].nome.c_str()); g->PrintMessage(l, 220, 220, 220);
+			}
+		}
+	} else if (g_on && !g_moveis.empty()) {
+		for (int i = 0; i < 9; ++i) if (k[0x02 + i] & 0x80) { g_slot = i; t = GetTickCount(); if (g) g->PrintMessage(L"[Moveis] Slot alterado\n", 255, 230, 120); }
+		int pags = ((int)g_moveis.size() + 8) / 9;
+		if (k[DIK_PRIOR] & 0x80) { g_pag = (g_pag + 1) % pags; t = GetTickCount(); }
+		if (k[DIK_NEXT] & 0x80) { g_pag = (g_pag - 1 + pags) % pags; t = GetTickCount(); }
+		if (k[DIK_R] & 0x80) { g_rot = (g_rot + 1) % 4; t = GetTickCount(); }
+		if (k[DIK_EQUALS] & 0x80 && g_esc < 4) { g_esc++; t = GetTickCount(); }
+		if (k[DIK_MINUS] & 0x80 && g_esc > 1) { g_esc--; t = GetTickCount(); }
+	}
+}
+
+if (!InOtherGUI()) HookTeclasMoveis(this, game, diKeys);
+
+static bool TentarColocarMovel(BuildingMod* mod, cube::Game* g, LongVector3 hit) {
+	if (!g_on || g_moveis.empty()) return false;
+	int idx = g_pag * 9 + g_slot; if (idx >= (int)g_moveis.size()) idx = (int)g_moveis.size() - 1;
+	const ModeloCub& m = g_moveis[idx];
+	std::vector<std::pair<cube::Block, LongVector3>> b;
+	for (uint32_t z = 0; z < m.sz; ++z) for (uint32_t y = 0; y < m.sy; ++y) for (uint32_t x = 0; x < m.sx; ++x) {
+		VoxelColor c = m.vox[x + y * m.sx + z * m.sx * m.sy];
+		if (!c.r && !c.g && !c.b) continue;
+		int lx = (int)x - (int)m.sx / 2, ly = (int)y - (int)m.sy / 2, rx = lx, ry = ly;
+		if (g_rot == 1) { rx = -ly; ry = lx; } else if (g_rot == 2) { rx = -lx; ry = -ly; } else if (g_rot == 3) { rx = ly; ry = -lx; }
+		for (int sz = 0; sz < g_esc; ++sz) for (int sy = 0; sy < g_esc; ++sy) for (int sx = 0; sx < g_esc; ++sx) {
+			cube::Block blk; blk.red = c.r; blk.green = c.g; blk.blue = c.b; blk.type = cube::Block::Type::Solid; blk.breakable = 1;
+			b.push_back({ blk, LongVector3(hit.x + rx * g_esc + sx, hit.y + ry * g_esc + sy, hit.z + z * g_esc + sz) });
+		}
+	}
+	if (!b.empty()) mod->QueueBlocks(b);
+	return true;
 }
