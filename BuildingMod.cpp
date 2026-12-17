@@ -2,6 +2,8 @@
 #include "BuildNetwork/BuildNetwork.h"
 #include <filesystem>
 
+static void TeclasMoveis(BuildingMod* m, cube::Game* g, BYTE* k);
+
 #define BLOCK_BREAK_WAIT_TIME 150
 #define BLOCK_PICK_WAIT_TIME 250
 #define BLOCK_PLACE_WAIT_TIME 150
