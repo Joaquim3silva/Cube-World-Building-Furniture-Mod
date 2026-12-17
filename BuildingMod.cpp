@@ -1,6 +1,9 @@
+#include "BuildingMod.h"
+#include "BuildNetwork/BuildNetwork.h"
 #include <filesystem>
-static void HookTeclasMoveis(class BuildingMod* mod, class cube::Game* g, unsigned char* k);
-static bool TentarColocarMovel(class BuildingMod* mod, class cube::Game* g, struct LongVector3 hit);
+
+static void HookTeclasMoveis(BuildingMod* mod, cube::Game* g, BYTE* k);
+static bool TentarColocarMovel(BuildingMod* mod, cube::Game* g, LongVector3 hit);
 
 #include <vector>
 #include <string>
