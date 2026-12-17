@@ -42,8 +42,6 @@ static int g_rotacao = 0;
 static int g_escala = 1;
 static int g_filtroCor = 0;
 static DWORD g_ultimoTickTecla = 0;
-static int g_teclaAtalhoMoveis = DIK_B;
-static bool g_aguardandoNovaTecla = false;
 
 static void CarregarMoveisSprites(cube::Game* game) {
 	g_listaMoveis.clear();
@@ -72,12 +70,6 @@ static void CarregarMoveisSprites(cube::Game* game) {
 			g_listaMoveis.push_back(mod);
 		}
 	}
-
-	if (game) {
-		wchar_t msg[256];
-		swprintf(msg, L"[Furniture] %zu moveis (.cub) carregados da pasta sprites.\n", g_listaMoveis.size());
-		game->PrintMessage(msg, 135, 206, 250);
-	}
 }
 
 static VoxelColor AplicarFiltroCorMovel(VoxelColor cor) {
@@ -94,9 +86,42 @@ static void MostrarMovelSelecionado(cube::Game* game) {
 
 	const wchar_t* nomesCores[] = { L"Original", L"Madeira", L"Pedra", L"Dourado" };
 	wchar_t msg[256];
-	swprintf(msg, L"[Slot %d] %s | Rot: %d | Escala: %dx | Cor: %s\n",
-		g_slotAtivo + 1, g_listaMoveis[idx].nome.c_str(), g_rotacao * 90, g_escala, nomesCores[g_filtroCor]);
+	swprintf(msg, L"[Slot %d | Pag %d] %s | Rot: %d | Escala: %dx | Cor: %s\n",
+		g_slotAtivo + 1, g_paginaHotbar + 1, g_listaMoveis[idx].nome.c_str(), g_rotacao * 90, g_escala, nomesCores[g_filtroCor]);
 	game->PrintMessage(msg, 255, 230, 120);
+}
+
+static void AbrirListaSpritesNoChat(cube::Game* game) {
+	if (!game) return;
+	CarregarMoveisSprites(game);
+	if (g_listaMoveis.empty()) {
+		game->PrintMessage(L"[Furniture] Nenhum arquivo .cub encontrado na pasta 'sprites'.\n", 255, 80, 80);
+		return;
+	}
+
+	int totalPaginas = (static_cast<int>(g_listaMoveis.size()) + 8) / 9;
+	if (g_paginaHotbar >= totalPaginas) g_paginaHotbar = 0;
+
+	wchar_t cabecalho[256];
+	swprintf(cabecalho, L"=== MOVEIS NA PASTA SPRITES (Pagina %d/%d - Total: %zu) ===\n",
+		g_paginaHotbar + 1, totalPaginas, g_listaMoveis.size());
+	game->PrintMessage(cabecalho, 135, 206, 250);
+
+	int inicio = g_paginaHotbar * 9;
+	for (int i = 0; i < 9; ++i) {
+		int idx = inicio + i;
+		if (idx >= static_cast<int>(g_listaMoveis.size())) break;
+
+		wchar_t linha[256];
+		swprintf(linha, L"  [Tecla %d] %s\n", i + 1, g_listaMoveis[idx].nome.c_str());
+		if (i == g_slotAtivo) {
+			game->PrintMessage(linha, 70, 255, 70);
+		}
+		else {
+			game->PrintMessage(linha, 220, 220, 220);
+		}
+	}
+	game->PrintMessage(L"Use 1-9 para escolher | PageUp/PageDown para mudar pagina.\n", 180, 180, 180);
 }
 // ------------------------------------------
 
@@ -286,33 +311,29 @@ void BuildingMod::PlaceAction() {
 				}
 			}
 
-			if (!blocosParaColocar.empty()) {
-				QueueBlocks(blocosParaColocar);
-				g_moveisNoMundo.push_back(novoMovel);
-				LongVector3 soundPos = hitLocation * cube::DOTS_PER_BLOCK;
-				game->PlaySoundEffect(cube::Game::sound_arrow_destroy, soundPos, 0.25f, 1.0f);
-			}
-		}
-		else {
-			buildNetwork->SendSingleBlockUpdate(game->client.host_steam_id, hitLocation, currentBlock, false);
-		}
-	}
-	LeaveCriticalSection(&game->world->zones_critical_section);
+if (!blocosParaColocar.empty()) {
+QueueBlocks(blocosParaColocar);
+g_moveisNoMundo.push_back(novoMovel);
+LongVector3 soundPos = hitLocation * cube::DOTS_PER_BLOCK;
+game->PlaySoundEffect(cube::Game::sound_arrow_destroy, soundPos, 0.25f, 1.0f);
 }
-
+}
+else {
+buildNetwork->SendSingleBlockUpdate(game->client.host_steam_id, hitLocation, currentBlock, false);
+}
+}
+LeaveCriticalSection(&game->world->zones_critical_section);
+}
 bool BuildingMod::ReadyToPick() {
-	SYSTEMTIME currentTime;
-	GetSystemTime(&currentTime);
-	u64 currentMS = (currentTime.wSecond * 1000) + currentTime.wMilliseconds;
-	u64 pickMS = (lastPickTime.wSecond * 1000) + lastPickTime.wMilliseconds;
-
-	return (currentMS - pickMS) > BLOCK_PICK_WAIT_TIME;
+SYSTEMTIME currentTime;
+GetSystemTime(&currentTime);
+u64 currentMS = (currentTime.wSecond * 1000) + currentTime.wMilliseconds;
+u64 pickMS = (lastPickTime.wSecond * 1000) + lastPickTime.wMilliseconds;
+return (currentMS - pickMS) > BLOCK_PICK_WAIT_TIME;
 }
-
 void BuildingMod::PickAction() {
-	GetSystemTime(&lastPickTime);
-
-	EnterCriticalSection(&game->world->zones_critical_section);
+GetSystemTime(&lastPickTime);
+EnterCriticalSection(&game->world->zones_critical_section);
 LongVector3 hitLocation;
 if (game->TraceCrosshairToBlock(reachRange, false, &hitLocation)) {
 cube::Block hitBlock = game->world->GetBlockInterpolated(hitLocation);
@@ -513,47 +534,30 @@ ToggleBuildMode();
 }
 if (InOtherGUI()) return;
 DWORD agora = GetTickCount();
-// Tecla F6: permite escolher qualquer outra tecla livre como atalho
-if ((diKeys[DIK_F6] & 0x80) && (agora - g_ultimoTickTecla > 300)) {
-g_aguardandoNovaTecla = true;
+// Tecla B: Alterna (liga/desliga) o Modo Moveis
+if ((diKeys[DIK_B] & 0x80) && (agora - g_ultimoTickTecla > 250)) {
 g_ultimoTickTecla = agora;
-if (game) game->PrintMessage(L"[Furniture] Aperte agora a tecla que deseja usar como atalho...\n", 255, 230, 120);
-return;
-}
-if (g_aguardandoNovaTecla && (agora - g_ultimoTickTecla > 300)) {
-for (int k = 1; k < 256; ++k) {
-if (k != DIK_F6 && (diKeys[k] & 0x80)) {
-g_teclaAtalhoMoveis = k;
-g_aguardandoNovaTecla = false;
-g_ultimoTickTecla = agora;
-if (game) game->PrintMessage(L"[Furniture] Novo atalho salvo com sucesso!\n", 70, 255, 70);
-return;
-}
-}
-}
-// Tecla B (ou atalho escolhido): ativa o modo moveis e troca para o proximo movel
-if ((diKeys[g_teclaAtalhoMoveis] & 0x80) && (agora - g_ultimoTickTecla > 220)) {
-g_ultimoTickTecla = agora;
+g_modoMoveis = !g_modoMoveis;
+if (g_modoMoveis) {
 if (!buildMode) ToggleBuildMode();
-if (!g_modoMoveis) {
-g_modoMoveis = true;
 CarregarMoveisSprites(game);
-}
-else if (!g_listaMoveis.empty()) {
-g_slotAtivo = (g_slotAtivo + 1) % 9;
-if (g_slotAtivo == 0) {
-int totalPaginas = (static_cast(g_listaMoveis.size()) + 8) / 9;
-g_paginaHotbar = (g_paginaHotbar + 1) % totalPaginas;
-}
-}
+if (game) game->PrintMessage(L"[Furniture] Modo Moveis ATIVADO! Aperte V para ver todos da pasta sprites.\n", 70, 255, 70);
 MostrarMovelSelecionado(game);
 }
-// Tecla F7: volta para o modo de blocos simples
-if ((diKeys[DIK_F7] & 0x80) && (agora - g_ultimoTickTecla > 300)) {
-g_ultimoTickTecla = agora;
-g_modoMoveis = false;
-if (game) game->PrintMessage(L"[Furniture] Modo Moveis DESATIVADO (blocos simples).\n", 255, 70, 70);
+else {
+if (game) game->PrintMessage(L"[Furniture] Modo Moveis DESATIVADO (voltou para blocos simples).\n", 255, 70, 70);
 }
+return;
+}
+// Tecla V: Abre a lista completa de todos os moveis .cub da pasta sprites
+if ((diKeys[DIK_V] & 0x80) && (agora - g_ultimoTickTecla > 250)) {
+g_ultimoTickTecla = agora;
+if (!buildMode) ToggleBuildMode();
+g_modoMoveis = true;
+AbrirListaSpritesNoChat(game);
+return;
+}
+// Controles da Hotbar (1-9), Paginas e Customizacao (R, C, +, -)
 if (buildMode && g_modoMoveis && !g_listaMoveis.empty()) {
 if (agora - g_ultimoTickTecla > 180) {
 bool mudou = false;
@@ -564,8 +568,18 @@ mudou = true;
 }
 }
 int totalPaginas = (static_cast(g_listaMoveis.size()) + 8) / 9;
-if (diKeys[DIK_PRIOR] & 0x80) { g_paginaHotbar = (g_paginaHotbar + 1) % totalPaginas; mudou = true; }
-if (diKeys[DIK_NEXT] & 0x80) { g_paginaHotbar = (g_paginaHotbar - 1 + totalPaginas) % totalPaginas; mudou = true; }
+if (diKeys[DIK_PRIOR] & 0x80) {
+g_paginaHotbar = (g_paginaHotbar + 1) % totalPaginas;
+g_ultimoTickTecla = agora;
+AbrirListaSpritesNoChat(game);
+return;
+}
+if (diKeys[DIK_NEXT] & 0x80) {
+g_paginaHotbar = (g_paginaHotbar - 1 + totalPaginas) % totalPaginas;
+g_ultimoTickTecla = agora;
+AbrirListaSpritesNoChat(game);
+return;
+}
 if (diKeys[DIK_R] & 0x80) { g_rotacao = (g_rotacao + 1) % 4; mudou = true; }
 if (diKeys[DIK_C] & 0x80) { g_filtroCor = (g_filtroCor + 1) % 4; mudou = true; }
 if (diKeys[DIK_EQUALS] & 0x80) { if (g_escala < 4) g_escala++; mudou = true; }
