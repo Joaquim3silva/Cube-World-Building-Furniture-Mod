@@ -1,6 +1,5 @@
 #include "BuildingMod.h"
 #include "BuildNetwork/BuildNetwork.h"
-#include <filesystem>
 
 static void TeclasMoveis(BuildingMod* m, cube::Game* g, BYTE* k);
 
@@ -547,3 +546,27 @@ LeaveCriticalSection(&game->world->zones_critical_section);
 chunkUpdatesMtx.unlock();
 return;
 }
+
+static void LerSprites() {
+    g_cubs.clear();
+    WIN32_FIND_DATAA fd;
+    HANDLE hFind = FindFirstFileA("sprites\\*.cub", &fd);
+    if (hFind == INVALID_HANDLE_VALUE) return;
+    do {
+        if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
+            std::string caminho = std::string("sprites\\") + fd.cFileName;
+            std::ifstream f(caminho, std::ios::binary | std::ios::ate);
+            if (!f) continue;
+            size_t tam = f.tellg();
+            if (tam <= 12 || tam > 3000000) continue;
+            f.seekg(0);
+            std::vector<uint8_t> buf(tam);
+            f.read((char*)buf.data(), tam);
+            std::string sNome(fd.cFileName);
+            std::wstring wNome(sNome.begin(), sNome.end());
+            g_cubs.push_back({ wNome, buf });
+        }
+    } while (FindNextFileA(hFind, &fd));
+    FindClose(hFind);
+}
+
